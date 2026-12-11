@@ -210,24 +210,33 @@ async function telegramLoop() {
         question.deadline && question.deadline - Date.now() <= 30000);
       const updates = await client.getUpdates(state.value.offset, deadlineNear ? 2 : 25);
       if (client !== control.telegram) continue;
-      for (const update of updates) {
-        await control.run(async () => {
-          if (update.update_id < state.value.offset) return;
-          try { await control.receive(update); }
-          catch (error) {
-            if (client.owns(update)) await client.send(error.message.slice(0, 180)).catch(() => {});
-          }
-          state.value.offset = update.update_id + 1;
-          await state.save();
-        });
-      }
+      await consumeUpdates(client, updates);
       await control.run(() => control.flush());
-      await control.run(() => control.timeouts());
+      const answerDue = Object.values(state.value.questions).some(question => question.status === 'waiting' &&
+        question.deadline && question.deadline <= Date.now() && control.allowAuto(question.source, question.chat));
+      if (answerDue && client === control.telegram) {
+        await consumeUpdates(client, await client.getUpdates(state.value.offset, 0));
+        if (client === control.telegram) await control.run(() => control.timeouts());
+      }
       telegramStatus = control.paired ? 'Connected to your private Telegram chat.' : 'Send /start to your bot in a private chat.';
     } catch (error) {
       telegramStatus = error.message;
       await sleep(3000);
     }
+  }
+}
+
+async function consumeUpdates(client, updates) {
+  for (const update of updates) {
+    await control.run(async () => {
+      if (client !== control.telegram || update.update_id < state.value.offset) return;
+      try { await control.receive(update); }
+      catch (error) {
+        if (client.owns(update)) await client.send(error.message.slice(0, 180)).catch(() => {});
+      }
+      state.value.offset = update.update_id + 1;
+      await state.save();
+    });
   }
 }
 
