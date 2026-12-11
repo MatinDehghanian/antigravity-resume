@@ -1,0 +1,37 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test Windows
+        shell: pwsh
+        run: ./windows/build.ps1 -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AntigravityResume-Windows
+          path: windows/AntigravityResume.exe
+          if-no-files-found: error
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test macOS
+        working-directory: macos
+        run: swift test
+      - name: Build universal macOS app
+        run: bash macos/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AntigravityResume-macOS
+          path: macos/dist/AntigravityResume-macOS.zip
+          if-no-files-found: error
