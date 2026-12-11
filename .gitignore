@@ -4,3 +4,9 @@
 dist/
 *.exe
 *.pdb
+node_modules/
+.env
+.env.*
+!.env.example
+remote/package/
+remote/*.zip

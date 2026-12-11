@@ -9,6 +9,31 @@ permissions:
   contents: read
 
 jobs:
+  remote:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: remote
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Package Remote Control
+        run: |
+          mkdir -p package/Agent-Resume-Remote
+          cp -R src public package.json package-lock.json .env.example ../README.md package/Agent-Resume-Remote/
+          cp node_modules/bootstrap/dist/css/bootstrap.min.css package/Agent-Resume-Remote/public/
+          cp node_modules/bootstrap/LICENSE package/Agent-Resume-Remote/public/Bootstrap-LICENSE
+          cd package
+          zip -qr ../AgentResume-Remote.zip Agent-Resume-Remote
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentResume-Remote
+          path: remote/AgentResume-Remote.zip
+          if-no-files-found: error
   windows:
     runs-on: windows-2022
     steps:

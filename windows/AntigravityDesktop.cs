@@ -17,8 +17,8 @@ internal sealed class ConversationLink
 
 internal sealed class NativeQuestion
 {
-    internal string Key;
-    internal AutomationElement Option, Submit;
+    internal string Key, Text, OptionLabel;
+    internal AutomationElement Option, Submit, Other;
     internal bool Selected;
 }
 
@@ -37,6 +37,9 @@ internal sealed class ConversationView
     internal string Id, Title, Model, ErrorKey, RelativeQuota, BaselineQuota;
     internal string Draft;
     internal string TextQuestionKey;
+    internal string LatestAgentText, RemoteQuestionKey;
+    internal readonly List<string> AgentMessages = new List<string>();
+    internal bool RemoteRecommendation;
     internal bool Busy, ComposerIdentified, QuestionCard, PermissionPrompt;
     internal AutomationElement Retry, Composer, Send;
     internal NativeQuestion Question;
@@ -113,6 +116,7 @@ internal sealed class ConversationView
         int submit = -1;
         int permission = -1;
         bool lastTurnIsAgent = false;
+        var response = new StringBuilder();
         for (int i = 0; i < elements.Count; i++)
         {
             AutomationElement element = elements[i];
@@ -136,9 +140,15 @@ internal sealed class ConversationView
 
             if (Composer == null && (name == "You said" || name == "Agent said") && type == ControlType.Text)
             {
+                if (lastTurnIsAgent && response.Length > 0) AgentMessages.Add(response.ToString().Trim());
+                response.Clear();
                 lastTurn = i;
                 lastTurnIsAgent = name == "Agent said";
             }
+            if (Composer == null && type == ControlType.Text && lastTurnIsAgent &&
+                name != "Agent said" && name != "You said" && name != "Error ID:" &&
+                !ErrorIdentifier.IsMatch(name) && name.IndexOf("baseline quota will refresh", StringComparison.OrdinalIgnoreCase) < 0)
+                response.AppendLine(name);
             if (Composer == null && type == ControlType.Button)
             {
                 if (name == "Skip") skip = i;
@@ -177,6 +187,7 @@ internal sealed class ConversationView
                     break;
             }
         }
+        if (lastTurnIsAgent && response.Length > 0) AgentMessages.Add(response.ToString().Trim());
 
         PermissionPrompt = permission > Math.Max(heading, lastTurn);
         if (skip > Math.Max(heading, lastTurn) && submit > skip && submit - skip <= 5 && composerIndex > submit)
@@ -188,7 +199,7 @@ internal sealed class ConversationView
 
         if (lastTurnIsAgent && !QuestionCard && !PermissionPrompt && !Busy && error <= lastTurn && composerIndex > lastTurn)
         {
-            var response = new StringBuilder();
+            response.Clear();
             for (int i = lastTurn + 1; i < composerIndex; i++)
             {
                 if (Name(elements[i]) == "Copy" && elements[i].Cached.ControlType == ControlType.Button)
@@ -197,8 +208,14 @@ internal sealed class ConversationView
                     response.AppendLine(Name(elements[i]));
             }
             string text = response.ToString();
+            LatestAgentText = text.Trim();
+            if (QuestionPolicy.IsQuestion(text))
+                RemoteQuestionKey = "question:" + QuestionPolicy.Key(text);
             if (QuestionPolicy.IsTextQuestion(text))
+            {
                 TextQuestionKey = QuestionPolicy.Key(text);
+                RemoteRecommendation = true;
+            }
         }
 
         if (error <= lastTurn || !lastTurnIsAgent || !ComposerIdentified)
@@ -260,15 +277,15 @@ internal sealed class ConversationView
                         options.Add(option);
                 }
             }
-            if (options.Count != 1)
-                continue;
-            AutomationElement recommended = options[0];
-            if (controls.Any(item => !item.Equals(recommended) && DesktopAction.IsSelected(item)) ||
-                items.Cast<AutomationElement>().Any(item => item.Cached.ControlType == ControlType.Edit &&
-                    !String.IsNullOrWhiteSpace(Value(item)) && Value(item) != "Other"))
-                return null;
+            AutomationElement recommended = options.Count == 1 ? options[0] : null;
+            var other = items.Cast<AutomationElement>().FirstOrDefault(item =>
+                item.Cached.ControlType == ControlType.Edit && Name(item).IndexOf("Other", StringComparison.OrdinalIgnoreCase) >= 0);
+            if (controls.Any(item => !item.Equals(recommended) && DesktopAction.IsSelected(item)))
+                recommended = null;
             return new NativeQuestion { Key = QuestionPolicy.Key(id + "\n" + card),
-                Option = recommended, Submit = submit, Selected = DesktopAction.IsSelected(recommended) };
+                Text = card, OptionLabel = recommended == null ? null : recommended.Current.Name,
+                Other = other, Option = recommended, Submit = submit,
+                Selected = recommended != null && DesktopAction.IsSelected(recommended) };
         }
         return null;
     }
@@ -457,7 +474,58 @@ internal static class DesktopAction
                 return false;
             BringForward(view.Window);
         }
-        return PressFocused(view.Composer, view.Window, message);
+        return TypeFocused(view.Composer, view.Window, message);
+    }
+
+    internal static bool FillOther(AutomationElement other, string message)
+    {
+        object pattern;
+        if (other == null || !other.Current.IsEnabled || !other.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
+            return false;
+        var value = (ValuePattern)pattern;
+        if (value.Current.IsReadOnly || !String.IsNullOrWhiteSpace(value.Current.Value))
+            return false;
+        value.SetValue(message);
+        return value.Current.Value == message;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyInput
+    {
+        internal uint Type;
+        internal uint Padding;
+        internal ushort VirtualKey, Scan;
+        internal uint Flags, Time, Padding2;
+        internal UIntPtr Extra;
+        private readonly ulong UnionPadding;
+
+        internal KeyInput(char character, uint flags)
+        {
+            Type = 1;
+            Padding = Padding2 = Time = 0;
+            VirtualKey = 0;
+            Scan = character;
+            Flags = flags;
+            Extra = UIntPtr.Zero;
+            UnionPadding = 0;
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, KeyInput[] inputs, int inputSize);
+
+    private static bool TypeFocused(AutomationElement element, IntPtr window, string text)
+    {
+        if (!Focus(element, window))
+            return false;
+        var events = new KeyInput[text.Length * 2];
+        for (int i = 0; i < text.Length; i++)
+        {
+            // A line feed encoded as a Unicode key is text, not the Enter accelerator.
+            events[i * 2] = new KeyInput(text[i], 4);
+            events[i * 2 + 1] = new KeyInput(text[i], 6);
+        }
+        return SendInput((uint)events.Length, events, Marshal.SizeOf(typeof(KeyInput))) == (uint)events.Length;
     }
 
     internal static bool SubmitMessage(ConversationView view)
@@ -467,14 +535,19 @@ internal static class DesktopAction
 
     private static bool PressFocused(AutomationElement element, IntPtr window, string keys)
     {
+        if (!Focus(element, window))
+            return false;
+        SendKeys.SendWait(keys);
+        return true;
+    }
+
+    private static bool Focus(AutomationElement element, IntPtr window)
+    {
         if (GetForegroundWindow() != window)
             return false;
         element.SetFocus();
         Thread.Sleep(150);
         AutomationElement focused = AutomationElement.FocusedElement;
-        if (focused == null || !element.Equals(focused) || GetForegroundWindow() != window)
-            return false;
-        SendKeys.SendWait(keys);
-        return true;
+        return focused != null && element.Equals(focused) && GetForegroundWindow() == window;
     }
 }

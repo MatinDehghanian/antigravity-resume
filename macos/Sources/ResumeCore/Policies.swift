@@ -23,11 +23,14 @@ public enum ConversationPolicy {
     }
 
     public static func isDirectedQuestion(_ response: String) -> Bool {
-        guard !containsSensitiveAction(response) else { return false }
+        guard isQuestion(response), !containsSensitiveAction(response) else { return false }
         let tail = String(response.suffix(1600)).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard tail.hasSuffix("?") || tail.hasSuffix("؟"),
-              matches(tail, #"\b(?:i (?:would )?(?:recommend|suggest|propose|prefer)|my recommendation|recommended (?:option|approach)|my suggestion)\b|پیشنهاد(?:م| من| می.کنم)|گزینه.?ی پیشنهادی"#)
-        else { return false }
+        return matches(tail, #"\b(?:i (?:would )?(?:recommend|suggest|propose|prefer)|my recommendation|recommended (?:option|approach)|my suggestion)\b|پیشنهاد(?:م| من| می.کنم)|گزینه.?ی پیشنهادی"#)
+    }
+
+    public static func isQuestion(_ response: String) -> Bool {
+        let tail = String(response.suffix(1600)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard tail.hasSuffix("?") || tail.hasSuffix("؟") else { return false }
         return matches(String(tail.suffix(380)), #"\b(?:should i|shall i|would you (?:like|prefer)|do you (?:want|prefer|agree)|what (?:would you|do you)|which (?:option|approach|would you|do you)|is that (?:okay|ok)|does that work)\b|آیا|مایل(?:ید| هستید)|می.خواه(?:ی|ید)|می.خوای|ترجیح می.د(?:ی|ید)|موافق(?:ی|ید)|کدام گزینه"#)
     }
 

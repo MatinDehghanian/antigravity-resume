@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Remote Control</title>
+  <link rel="stylesheet" href="/bootstrap.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script type="module" src="/dashboard.js"></script>
+</head>
+<body>
+  <div class="workspace">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Agent Remote Control">
+        <span class="brand-mark" aria-hidden="true">⌁</span>
+        <span><strong>Agent Resume</strong><small>Remote Control</small></span>
+      </a>
+      <nav class="nav flex-column gap-2" aria-label="Agents">
+        <button class="nav-link" data-agent="antigravity" aria-pressed="true">
+          <span class="agent-mark mark-antigravity" aria-hidden="true">A</span><span>Antigravity</span><span id="antigravity-dot" class="dot ms-auto" aria-hidden="true"></span>
+        </button>
+        <button class="nav-link" data-agent="codex" aria-pressed="false">
+          <span class="agent-mark mark-codex" aria-hidden="true">C</span><span>Codex</span><span id="codex-dot" class="dot ms-auto" aria-hidden="true"></span>
+        </button>
+      </nav>
+      <div class="rail-note small">
+        <span class="dot" id="telegram-dot" aria-hidden="true"></span>
+        <span id="rail-telegram">Telegram disconnected</span>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="page-header d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+          <h1>Remote Control</h1>
+          <p class="text-secondary mb-0">Manage local agent conversations from one place.</p>
+        </div>
+        <button id="setup-toggle" class="btn btn-primary px-3" type="button" aria-controls="telegram-setup">Set up Telegram</button>
+      </header>
+      <div class="alert alert-danger d-none mb-3" id="error" role="alert"></div>
+      <section id="telegram-setup" class="card panel setup-panel d-none mb-3" aria-labelledby="setup-title">
+        <div class="card-body">
+          <h2 class="h5" id="setup-title">Connect Telegram</h2>
+          <p class="text-secondary mb-3">Enter your BotFather token and your Telegram user ID, then send <code>/start</code> to the bot in a private chat.</p>
+          <form id="telegram-form" class="row g-2 align-items-end">
+            <label class="col-lg-5 form-label mb-0">Bot token
+              <input class="form-control mt-1" name="token" type="password" autocomplete="off" required>
+            </label>
+            <label class="col-lg-4 form-label mb-0">Telegram user ID
+              <input class="form-control mt-1" name="owner" inputmode="numeric" pattern="[0-9]+" autocomplete="off" required>
+            </label>
+            <div class="col-lg-auto"><button class="btn btn-primary" type="submit">Connect</button></div>
+          </form>
+          <p id="telegram-status" class="small text-secondary mt-3 mb-0" aria-live="polite"></p>
+        </div>
+      </section>
+      <section class="summary row g-3 mb-4" aria-label="Overview">
+        <div class="col-md-4"><div class="card panel stat">
+          <span class="stat-title">Antigravity quota reset</span>
+          <strong id="reset">—</strong><small id="reset-at">Waiting for Antigravity</small>
+        </div></div>
+        <div class="col-md-4"><div class="card panel stat">
+          <span class="stat-title">Shared conversations</span>
+          <strong id="shared">0</strong><small id="shared-note">Across both agents</small>
+        </div></div>
+        <div class="col-md-4"><div class="card panel stat">
+          <span class="stat-title">Questions awaiting reply</span>
+          <strong id="questions">0</strong><small id="question-note">Auto-answer waits five minutes</small>
+        </div></div>
+      </section>
+      <section class="card panel chat-list" aria-labelledby="conversations">
+        <div class="list-header d-flex flex-wrap justify-content-between align-items-start gap-3">
+          <div>
+            <h2 id="conversations">Antigravity conversations</h2>
+            <p id="provider-status" class="text-secondary mb-0">Connecting…</p>
+          </div>
+          <input id="filter" class="form-control search" type="search" placeholder="Search conversations" aria-label="Search conversations">
+        </div>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead><tr><th scope="col">Conversation</th><th scope="col">Status</th><th scope="col">Share</th><th scope="col">Auto-answer</th></tr></thead>
+            <tbody id="chat-rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="text-secondary mx-3 my-4">Looking for conversations…</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

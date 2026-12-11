@@ -10,8 +10,8 @@ struct AntigravityResumeApp: App {
             .defaultSize(width: 825, height: 565)
         MenuBarExtra("Antigravity Resume", systemImage: "timer") {
             Text(model.status)
-            Button(model.paused ? "شروع پایش" : "توقف پایش") { model.pause(!model.paused) }
-            Button("خروج") { NSApplication.shared.terminate(nil) }
+            Button(model.paused ? "Resume monitoring" : "Pause monitoring") { model.pause(!model.paused) }
+            Button("Quit") { NSApplication.shared.terminate(nil) }
         }
     }
 }
@@ -20,7 +20,9 @@ final class DashboardModel: ObservableObject {
     @Published var rows: [ChatRow] = []
     @Published var paused = false
     @Published var trusted = DesktopBridge.trusted
-    @Published var status = "در حال یافتن چت‌ها"
+    @Published var status = "Discovering chats…"
+    @Published var quotaReset: Date?
+    @Published var remoteUnavailable = false
     private let monitor = Monitor()
     private var running = false
     private var refreshAgain = false
@@ -60,10 +62,21 @@ final class DashboardModel: ObservableObject {
             rows = snapshot.rows
             trusted = snapshot.trusted
             paused = snapshot.paused
-            status = snapshot.error ?? (paused ? "پایش متوقف است" : snapshot.connected
-                ? "\(rows.filter(\.watched).count) چت تحت پایش  /  \(rows.count) چت پیدا شد"
-                : "برای بارگیری چت‌ها Antigravity را باز کنید")
+            quotaReset = snapshot.quotaReset
+            status = snapshot.error ?? (paused ? "Monitoring paused" : snapshot.connected
+                ? "\(rows.filter(\.watched).count) watched · \(rows.count) available"
+                : "Open Antigravity to discover conversations")
         }
+    }
+
+    func openRemote() {
+        let file = RemoteBridge.folder.appendingPathComponent("dashboard.url")
+        guard let address = try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: address), url.scheme == "http", url.host == "127.0.0.1", url.path == "/" else {
+            remoteUnavailable = true
+            return
+        }
+        NSWorkspace.shared.open(url)
     }
 }
 
@@ -83,45 +96,48 @@ struct Dashboard: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Antigravity Resume").font(.system(size: 32, weight: .semibold))
-                Text(model.trusted ? model.status : "برای دیدن چت‌ها، دسترسی Accessibility را فعال کنید")
+                Text(model.trusted ? model.status : "Grant Accessibility access to discover Antigravity conversations")
                     .foregroundStyle(accent)
             }
             HStack {
-                TextField("جست‌وجوی عنوان چت", text: $term)
+                Label("Shared quota reset", systemImage: "timer")
+                Spacer()
+                if let reset = model.quotaReset {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(countdown(reset, at: context.date)).monospacedDigit()
+                    }
+                } else { Text("—") }
+            }.padding(12).background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+            HStack {
+                TextField("Search chats", text: $term)
                 Spacer(minLength: 10)
                 if !model.trusted {
-                    Button("دسترسی Accessibility") { DesktopBridge.requestAccess() }.tint(accent)
+                    Button("Grant Accessibility access") { DesktopBridge.requestAccess() }.tint(accent)
                 }
-                Button("تازه‌سازی فهرست", action: model.refresh)
+                Button("Refresh", action: model.refresh)
             }
             Table(visible, selection: $selection) {
-                TableColumn("پایش") { row in
-                    Toggle("پایش \(row.title)", isOn: Binding(get: { row.watched }, set: { model.watch(row, $0) }))
+                TableColumn("Watch") { row in
+                    Toggle("Watch \(row.title)", isOn: Binding(get: { row.watched }, set: { model.watch(row, $0) }))
                         .toggleStyle(.checkbox).labelsHidden()
                 }.width(55)
-                TableColumn("عنوان چت") { row in Text(row.title).lineLimit(1) }.width(min: 155, ideal: 280)
-                TableColumn("پاسخ خودکار") { row in
-                    Toggle("پاسخ خودکار برای \(row.title)", isOn: Binding(get: { row.autoAnswer }, set: { model.answer(row, $0) }))
+                TableColumn("Conversation") { row in Text(row.title).lineLimit(1) }.width(min: 155, ideal: 280)
+                TableColumn("Auto-answer") { row in
+                    Toggle("Auto-answer for \(row.title)", isOn: Binding(get: { row.autoAnswer }, set: { model.answer(row, $0) }))
                         .toggleStyle(.checkbox).labelsHidden().disabled(!row.watched)
                 }.width(95)
-                TableColumn("تا ریست") { row in
-                    if let reset = row.reset {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text(countdown(reset, at: context.date)).monospacedDigit().foregroundStyle(accent)
-                        }
-                    } else { Text("—").foregroundStyle(secondary) }
-                }.width(68)
-                TableColumn("وضعیت") { row in Text(row.status).lineLimit(1).help(row.status) }.width(min: 110, ideal: 160)
+                TableColumn("Status") { row in Text(row.status).lineLimit(1).help(row.status) }.width(min: 110, ideal: 160)
             }
             .frame(minHeight: 230)
             HStack {
-                if let selection, let reset = model.rows.first(where: { $0.id == selection })?.reset {
-                    Text("ریست سهمیه در " + reset.formatted(date: .numeric, time: .standard))
+                if let reset = model.quotaReset {
+                    Text("Quota resets at " + reset.formatted(date: .numeric, time: .standard))
                 } else {
-                    Text("با تیک «پایش» چت را انتخاب کنید. «پاسخ خودکار» برای هر چت جداگانه است.")
+                    Text("Choose which chats to watch and which can auto-answer.")
                 }
                 Spacer()
-                Button(model.paused ? "شروع پایش" : "توقف پایش") { model.pause(!model.paused) }
+                Button("Remote Control", action: model.openRemote)
+                Button(model.paused ? "Resume monitoring" : "Pause monitoring") { model.pause(!model.paused) }
                     .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(background)
             }.foregroundStyle(secondary)
         }
@@ -130,6 +146,11 @@ struct Dashboard: View {
         .frame(minWidth: 690, minHeight: 420)
         .background(background)
         .preferredColorScheme(.dark)
+        .alert("Remote Control is offline", isPresented: $model.remoteUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Start the Remote Control service from the remote folder with npm start, then open its dashboard.")
+        }
     }
 
     private func countdown(_ reset: Date, at date: Date) -> String {

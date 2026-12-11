@@ -62,7 +62,9 @@ struct DesktopLink {
 
 struct DesktopQuestion {
     let key: String
-    let option: AXNode
+    let text: String
+    let option: AXNode?
+    let other: AXNode?
     let submit: AXNode
 }
 
@@ -81,6 +83,9 @@ struct DesktopConversation {
     var questionCard = false
     var question: DesktopQuestion?
     var textQuestionKey: String?
+    var remoteQuestionKey: String?
+    var latestAgentText = ""
+    var agentMessages: [String] = []
     var composer: AXNode?
     var draft: String?
     var retry: AXNode?
@@ -126,6 +131,7 @@ struct DesktopConversation {
                 if heading >= 0 {
                     if composer == nil {
                         if name == "Agent said" || name == "You said" {
+                            if lastAgent, !response.isEmpty { agentMessages.append(response.joined(separator: "\n")) }
                             lastTurn = index
                             lastAgent = name == "Agent said"
                             gathering = lastAgent
@@ -169,6 +175,7 @@ struct DesktopConversation {
             }
             remaining.append(contentsOf: node.children.reversed())
         }
+        if lastAgent, !response.isEmpty { agentMessages.append(response.joined(separator: "\n")) }
         permission = latestPermission > max(heading, lastTurn)
         if let skip, let submit, skip.0 > max(heading, lastTurn), submit.0 > skip.0, composerIndex > submit.0 {
             questionCard = true
@@ -182,6 +189,8 @@ struct DesktopConversation {
         }
         if !questionCard, !permission, !busy, lastAgent, errorKey == nil {
             let message = response.joined(separator: "\n")
+            latestAgentText = message
+            if ConversationPolicy.isQuestion(message) { remoteQuestionKey = "question:" + ConversationPolicy.key(message) }
             if ConversationPolicy.isDirectedQuestion(message) { textQuestionKey = ConversationPolicy.key(message) }
         }
     }
@@ -213,13 +222,15 @@ struct DesktopConversation {
                 ConversationPolicy.isRecommendedLabel(node.name) ||
                     node.descendants(limit: 12).contains { ConversationPolicy.isRecommendedLabel($0.name) }
             }
-            guard recommended.count == 1, let option = recommended.first else { continue }
-            let anotherPicked = controls.contains { !$0.same(as: option) && $0.selected }
+            let option = recommended.count == 1 ? recommended.first : nil
+            let anotherPicked = controls.contains { node in option.map { !node.same(as: $0) && node.selected } ?? false }
             let otherTyped = items.contains { ["AXTextField", "AXTextArea"].contains($0.role) &&
                 !$0.value.isEmpty && $0.value != $0.string("AXPlaceholderValue") }
-            guard !anotherPicked, !otherTyped else { return nil }
+            let other = items.first { ["AXTextField", "AXTextArea"].contains($0.role) &&
+                $0.name.localizedCaseInsensitiveContains("Other") }
             return DesktopQuestion(key: "question:" + ConversationPolicy.key((id ?? "") + "\n" + card),
-                                   option: option, submit: submit)
+                                   text: card, option: anotherPicked || otherTyped ? nil : option,
+                                   other: otherTyped ? nil : other, submit: submit)
         }
         return nil
     }

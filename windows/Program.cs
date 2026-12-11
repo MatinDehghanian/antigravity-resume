@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -57,16 +58,21 @@ internal sealed class MonitorForm : Form
     private readonly DataGridView grid = new DataGridView();
     private readonly TextBox search = new TextBox();
     private readonly Label connection = new Label(), details = new Label();
+    private readonly Label quotaClock = new Label();
     private readonly Button toggle;
     private readonly NotifyIcon tray;
     private readonly System.Windows.Forms.Timer clock;
     private ChatRow[] rows;
     private DateTimeOffset nextCheck;
+    private DateTimeOffset? quotaReset;
+    private readonly string stateFolder;
     private bool checking, rendering, exiting, pollSoon;
 
     internal MonitorForm(string stateFolder)
     {
+        this.stateFolder = stateFolder;
         engine = new MonitorEngine(stateFolder);
+        quotaReset = engine.QuotaReset;
         rows = engine.Rows();
         Text = "Antigravity Resume";
         ClientSize = new Size(800, 565);
@@ -82,7 +88,7 @@ internal sealed class MonitorForm : Form
             ColumnCount = 1, RowCount = 5, Dock = DockStyle.Fill, Padding = new Padding(22, 16, 22, 14)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
@@ -96,15 +102,21 @@ internal sealed class MonitorForm : Form
         connection.Dock = DockStyle.Bottom;
         connection.Height = 22;
         connection.ForeColor = Accent;
-        connection.Text = "در حال یافتن چت‌ها";
+        connection.Text = "Discovering chats…";
         header.Controls.Add(connection);
+        quotaClock.Height = 27;
+        quotaClock.Location = new Point(1, 44);
+        quotaClock.Width = 680;
+        quotaClock.Font = new Font("Segoe UI", 13, FontStyle.Bold);
+        quotaClock.ForeColor = Ink;
+        header.Controls.Add(quotaClock);
         layout.Controls.Add(header, 0, 0);
 
         var filters = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill };
         filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         filters.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
         search.Dock = DockStyle.Top;
-        search.AccessibleName = "جست‌وجوی عنوان چت";
+        search.AccessibleName = "Search chats";
         search.BackColor = Surface;
         search.ForeColor = Ink;
         search.BorderStyle = BorderStyle.FixedSingle;
@@ -112,7 +124,7 @@ internal sealed class MonitorForm : Form
         search.Margin = new Padding(0, 6, 10, 0);
         search.TextChanged += delegate { Render(); };
         filters.Controls.Add(search, 0, 0);
-        Button refresh = ActionButton("تازه‌سازی فهرست", false);
+        Button refresh = ActionButton("Refresh", false);
         refresh.Dock = DockStyle.Top;
         refresh.Click += delegate { CheckSoon(); };
         filters.Controls.Add(refresh, 1, 0);
@@ -138,21 +150,18 @@ internal sealed class MonitorForm : Form
         grid.MultiSelect = false;
         grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         grid.EditMode = DataGridViewEditMode.EditOnEnter;
-        grid.AccessibleName = "چت‌های Antigravity";
-        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "پایش", Width = 62 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "عنوان چت", ReadOnly = true,
+        grid.AccessibleName = "Antigravity chats";
+        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Watch", Width = 62 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Conversation", ReadOnly = true,
             AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 160 });
-        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "پاسخ خودکار", Width = 109 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "تا ریست", Width = 85, ReadOnly = true });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "وضعیت", Width = 175, ReadOnly = true });
+        grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Auto-answer", Width = 109 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Status", Width = 175, ReadOnly = true });
         foreach (DataGridViewColumn column in grid.Columns)
         {
             column.SortMode = DataGridViewColumnSortMode.NotSortable;
-            column.HeaderCell.Style.Alignment = column.Index == 1 || column.Index == 4 ?
+            column.HeaderCell.Style.Alignment = column.Index == 1 || column.Index == 3 ?
                 DataGridViewContentAlignment.MiddleLeft : DataGridViewContentAlignment.MiddleCenter;
         }
-        grid.Columns[3].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
-        grid.Columns[3].DefaultCellStyle.ForeColor = Accent;
         grid.CurrentCellDirtyStateChanged += delegate
         {
             if (grid.IsCurrentCellDirty) grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
@@ -168,23 +177,26 @@ internal sealed class MonitorForm : Form
         layout.Controls.Add(details, 0, 3);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
-        toggle = ActionButton(engine.Paused ? "شروع پایش" : "توقف پایش", true);
+        toggle = ActionButton(engine.Paused ? "Resume monitoring" : "Pause monitoring", true);
         toggle.Click += delegate
         {
             engine.Paused = !engine.Paused;
-            toggle.Text = engine.Paused ? "شروع پایش" : "توقف پایش";
+            toggle.Text = engine.Paused ? "Resume monitoring" : "Pause monitoring";
             CheckSoon();
         };
-        Button hide = ActionButton("رفتن به کنار ساعت", false);
+        Button hide = ActionButton("Hide to tray", false);
         hide.Click += delegate { Hide(); };
+        Button remote = ActionButton("Remote Control", false);
+        remote.Click += delegate { OpenRemote(); };
         actions.Controls.Add(toggle);
         actions.Controls.Add(hide);
+        actions.Controls.Add(remote);
         layout.Controls.Add(actions, 0, 4);
 
         tray = new NotifyIcon { Text = Text, Icon = Icon, Visible = true };
         var trayMenu = new ContextMenuStrip();
-        trayMenu.Items.Add("نمایش چت‌ها", null, delegate { Show(); WindowState = FormWindowState.Normal; Activate(); });
-        trayMenu.Items.Add("خروج", null, delegate { exiting = true; Close(); });
+        trayMenu.Items.Add("Show conversations", null, delegate { Show(); WindowState = FormWindowState.Normal; Activate(); });
+        trayMenu.Items.Add("Quit", null, delegate { exiting = true; Close(); });
         tray.ContextMenuStrip = trayMenu;
         tray.DoubleClick += delegate { Show(); WindowState = FormWindowState.Normal; Activate(); };
         FormClosing += (sender, e) =>
@@ -252,13 +264,14 @@ internal sealed class MonitorForm : Form
         Task.Run(new Action(delegate
         {
             ChatRow[] snapshot;
+            DateTimeOffset? observedReset = null;
             string error = null;
-            try { snapshot = engine.Check(); }
+            try { snapshot = engine.Check(); observedReset = engine.QuotaReset; }
             catch (Exception ex)
             {
                 snapshot = null;
                 error = ex is UnauthorizedAccessException || ex is IOException
-                    ? "ذخیره یا خواندن تنظیمات ممکن نبود" : "بررسی Antigravity موقتاً ناموفق بود";
+                    ? "Could not read or save settings" : "Antigravity check failed. Retrying…";
             }
             if (IsDisposed || !IsHandleCreated)
                 return;
@@ -269,6 +282,7 @@ internal sealed class MonitorForm : Form
                 if (snapshot != null && !pollSoon)
                 {
                     rows = snapshot;
+                    quotaReset = observedReset;
                     Render();
                 }
                 if (error != null) connection.Text = error;
@@ -291,7 +305,7 @@ internal sealed class MonitorForm : Form
                 int previousScroll = grid.FirstDisplayedScrollingRowIndex;
                 grid.Rows.Clear();
                 foreach (ChatRow item in visible)
-                    grid.Rows[grid.Rows.Add(item.Watched, item.Title, item.AutoAnswer, null, item.Status)].Tag = item;
+                    grid.Rows[grid.Rows.Add(item.Watched, item.Title, item.AutoAnswer, item.Status)].Tag = item;
                 var selected = grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(row => ((ChatRow)row.Tag).Id == selectedId);
                 if (selected != null) grid.CurrentCell = selected.Cells[1];
                 if (previousScroll >= 0 && previousScroll < grid.Rows.Count)
@@ -305,37 +319,45 @@ internal sealed class MonitorForm : Form
                 row.Cells[1].Value = visible[i].Title;
                 row.Cells[2].Value = visible[i].AutoAnswer;
                 row.Cells[2].ReadOnly = !visible[i].Watched;
-                row.Cells[4].Value = visible[i].Status;
+                row.Cells[3].Value = visible[i].Status;
             }
         }
         finally { rendering = false; }
-        connection.Text = engine.Paused ? "پایش متوقف است" : engine.Connected
-            ? String.Format("{0} چت تحت پایش  /  {1} چت پیدا شد", rows.Count(chat => chat.Watched), rows.Length)
-            : "برای بارگیری چت‌ها Antigravity را باز کنید";
+        connection.Text = engine.Paused ? "Monitoring paused" : engine.Connected
+            ? String.Format("{0} watched · {1} available", rows.Count(chat => chat.Watched), rows.Length)
+            : "Open Antigravity to discover conversations";
         ShowDetails();
         UpdateTimers();
     }
 
     private void UpdateTimers()
     {
-        var now = DateTimeOffset.UtcNow;
-        foreach (DataGridViewRow row in grid.Rows)
-        {
-            var chat = (ChatRow)row.Tag;
-            if (chat == null) continue;
-            var remaining = chat.Reset.HasValue ? Math.Max(0, (long)Math.Ceiling((chat.Reset.Value - now).TotalSeconds)) : -1;
-            string clockText = remaining < 0 ? "—" : String.Format(CultureInfo.InvariantCulture,
-                "{0:00}:{1:00}:{2:00}", remaining / 3600, remaining / 60 % 60, remaining % 60);
-            if (!Equals(row.Cells[3].Value, clockText))
-                row.Cells[3].Value = clockText;
-        }
+        long remaining = quotaReset.HasValue ? Math.Max(0, (long)Math.Ceiling(
+            (quotaReset.Value - DateTimeOffset.UtcNow).TotalSeconds)) : -1;
+        string value = remaining < 0 ? "Shared quota reset   —" : String.Format(CultureInfo.InvariantCulture,
+            "Shared quota reset   {0:00}:{1:00}:{2:00}", remaining / 3600, remaining / 60 % 60, remaining % 60);
+        if (quotaClock.Text != value)
+            quotaClock.Text = value;
     }
 
     private void ShowDetails()
     {
-        var chat = grid.CurrentRow == null ? null : grid.CurrentRow.Tag as ChatRow;
-        details.Text = chat != null && chat.Reset.HasValue
-            ? "ریست سهمیه در " + chat.Reset.Value.ToLocalTime().ToString("yyyy/MM/dd  HH:mm:ss")
-            : "با تیک «پایش» چت را انتخاب کنید. «پاسخ خودکار» برای هر چت جداگانه است.";
+        details.Text = quotaReset.HasValue
+            ? "Antigravity quota resets at " + quotaReset.Value.ToLocalTime().ToString("yyyy/MM/dd  HH:mm:ss")
+            : "Choose which chats to watch and which can auto-answer.";
+    }
+
+    private void OpenRemote()
+    {
+        string path = Path.Combine(stateFolder, "bridge", "dashboard.url");
+        Uri address;
+        if (File.Exists(path) && Uri.TryCreate(File.ReadAllText(path).Trim(), UriKind.Absolute, out address) &&
+            address.IsLoopback && address.Scheme == "http" && address.AbsolutePath == "/")
+        {
+            Process.Start(new ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true });
+            return;
+        }
+        MessageBox.Show("Start the Remote Control service from the remote folder with npm start, then open its dashboard.",
+            "Remote Control", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 }

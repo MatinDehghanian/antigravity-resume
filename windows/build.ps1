@@ -18,7 +18,8 @@ try {
         '/nologo', '/target:winexe', '/platform:x64', '/langversion:5', '/warnaserror+', '/optimize+',
         '/utf8output', '/codepage:65001', "/out:$target", '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
         "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll",
-        'Program.cs', 'Monitor.cs', 'AntigravityDesktop.cs', 'AntigravityQuota.cs', 'QuestionPolicy.cs'
+        '/r:System.Web.Extensions.dll',
+        'Program.cs', 'Monitor.cs', 'AntigravityDesktop.cs', 'AntigravityQuota.cs', 'QuestionPolicy.cs', 'RemoteBridge.cs'
     )
     & $compiler @buildArguments
     if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }

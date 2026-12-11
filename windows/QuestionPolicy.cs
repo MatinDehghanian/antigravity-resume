@@ -28,11 +28,19 @@ internal static class QuestionPolicy
 
     internal static bool IsTextQuestion(string response)
     {
-        if (String.IsNullOrWhiteSpace(response) || IsSensitive(response))
+        if (!IsQuestion(response) || IsSensitive(response))
+            return false;
+        string tail = response.Length <= 1600 ? response : response.Substring(response.Length - 1600);
+        return Recommendation.IsMatch(tail);
+    }
+
+    internal static bool IsQuestion(string response)
+    {
+        if (String.IsNullOrWhiteSpace(response))
             return false;
         string tail = response.Length <= 1600 ? response : response.Substring(response.Length - 1600);
         int mark = tail.LastIndexOfAny(new[] { '?', '؟' });
-        if (mark < 0 || !Recommendation.IsMatch(tail))
+        if (mark < 0)
             return false;
         int start = Math.Max(0, mark - 380);
         return DirectedQuestion.IsMatch(tail.Substring(start, mark - start)) &&
