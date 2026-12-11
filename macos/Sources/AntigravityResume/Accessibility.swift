@@ -134,7 +134,7 @@ struct DesktopConversation {
                             if name == "Copy" { gathering = false }
                             if name.hasPrefix("Error ") || name.hasPrefix("Error:") {
                                 latestError = index
-                                error = ConversationPolicy.isQuotaError(name) ? name : nil
+                                error = QuotaPolicy.isQuotaError(name) ? name : nil
                                 errorKey = error
                             }
                             if ["Retry", "Resume", "Retry response", "Resume task"].contains(name), node.enabled {

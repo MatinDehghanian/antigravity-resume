@@ -118,14 +118,21 @@ final class Monitor {
         } catch { problem = "ذخیرهٔ تنظیمات ممکن نبود" }
         var all = known
         for (id, value) in preferences.watches where all[id] == nil { all[id] = value.title }
-        let rows = all.map { id, title in
+        var rows: [ChatRow] = []
+        for (id, title) in all {
             let watch = preferences.watches[id]
-            return ChatRow(id: id, title: title, watched: watch != nil, autoAnswer: watch?.autoAnswer ?? false,
-                           reset: watch?.pending == true ? watch?.reset : nil, status: watch == nil ? "" :
-                            preferences.paused ? "پایش متوقف است" : windows.isEmpty ? "منتظر Antigravity" :
-                            status[id] ?? "در صف بررسی")
-        }.sorted { a, b in
-            a.watched != b.watched ? a.watched : a.title.localizedStandardCompare(b.title) == .orderedAscending
+            let message: String
+            if watch == nil { message = "" }
+            else if preferences.paused { message = "پایش متوقف است" }
+            else if windows.isEmpty { message = "منتظر Antigravity" }
+            else { message = status[id] ?? "در صف بررسی" }
+            let reset: Date? = watch?.pending == true ? watch?.reset : nil
+            rows.append(ChatRow(id: id, title: title, watched: watch != nil, autoAnswer: watch?.autoAnswer ?? false,
+                                reset: reset, status: message))
+        }
+        rows.sort { a, b in
+            if a.watched != b.watched { return a.watched }
+            return a.title.localizedStandardCompare(b.title) == .orderedAscending
         }
         return MonitorSnapshot(rows: rows, connected: !windows.isEmpty, trusted: DesktopBridge.trusted,
                                paused: preferences.paused, error: problem)
