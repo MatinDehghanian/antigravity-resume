@@ -16,5 +16,5 @@ install -m 755 "$binary_dir/AntigravityResume" "$app/Contents/MacOS/AntigravityR
 cp "$root/Info.plist" "$app/Contents/Info.plist"
 /usr/bin/codesign --force --sign - "$app"
 /usr/bin/codesign --verify --strict "$app"
-/usr/bin/lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/AntigravityResume"
+/usr/bin/lipo "$app/Contents/MacOS/AntigravityResume" -verify_arch arm64 x86_64
 /usr/bin/ditto -c -k --keepParent "$app" "$out/AntigravityResume-macOS.zip"
